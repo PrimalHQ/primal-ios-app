@@ -92,7 +92,7 @@ final class NoteTranslationService {
             return
         }
 
-        let protectedText = protectEntities(in: trimmed)
+        let protectedText = Self.protectEntities(in: trimmed)
         var request = URLRequest(url: NoteTranslationSettings.endpointURL)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -130,13 +130,17 @@ final class NoteTranslationService {
 
             do {
                 let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                guard let translated = decoded?["translatedText"] as? String else {
+                guard
+                    let translated = decoded?["translatedText"] as? String,
+                    !translated.isEmpty,
+                    let restored = protectedText.restore(in: translated)
+                else {
                     DispatchQueue.main.async { completion(.failure(TranslationError.noTranslation)) }
                     return
                 }
 
                 let result = TranslationResult(
-                    translatedText: self.restoreEntities(in: translated, replacements: protectedText.replacements),
+                    translatedText: restored,
                     detectedLanguage: self.detectedLanguage(from: decoded?["detectedLanguage"])
                 )
 
@@ -153,32 +157,52 @@ final class NoteTranslationService {
     }
 }
 
-private extension NoteTranslationService {
+extension NoteTranslationService {
     struct ProtectedText {
         let text: String
-        let replacements: [String: String]
+        fileprivate let replacements: [String: String]
+        fileprivate let prefix: String
+
+        func restore(in text: String) -> String? {
+            if replacements.isEmpty { return text }
+            guard let regex = try? NSRegularExpression(pattern: "\(prefix)[0-9]+_TOKEN", options: [.caseInsensitive])
+            else { return nil }
+
+            let restored = NSMutableString(string: text)
+            let range = NSRange(location: 0, length: restored.length)
+            var remaining = replacements
+            for match in regex.matches(in: text, range: range).reversed() {
+                let token = restored.substring(with: match.range).uppercased()
+                guard let value = remaining.removeValue(forKey: token) else { return nil }
+                restored.replaceCharacters(in: match.range, with: value)
+            }
+            return remaining.isEmpty ? restored as String : nil
+        }
     }
 
-    struct ProtectedEntity {
+    private struct ProtectedEntity {
         let range: NSRange
         let value: String
     }
 
-    func cacheKey(for text: String, targetLanguage: String) -> String {
+    private func cacheKey(for text: String, targetLanguage: String) -> String {
         "\(targetLanguage)|\(NoteTranslationSettings.endpointURL.absoluteString)|\(text)"
             .data(using: .utf8)?
             .hash256() ?? UUID().uuidString
     }
 
-    func protectEntities(in text: String) -> ProtectedText {
+    static func protectEntities(in text: String) -> ProtectedText {
         let nsText = text as NSString
+        let uppercasedText = text.uppercased()
+        var prefix = "PRIMALENTITY_"
+        while uppercasedText.contains(prefix) { prefix += "X" }
         let patterns = [
             #"https?://[^\s]+"#,
             #"nostr:[^\s]+"#,
             #"\b(?:npub1|nprofile1|note1|nevent1|naddr1)[023456789acdefghjklmnpqrstuvwxyz]+"#,
             #"\blnbc[0-9a-z]+"#,
             #"\bbc1[0-9a-z]+"#,
-            #"(?<!\w)#[\p{L}\p{N}_]+"#,
+            #"(?<!\w)#[\p{L}\p{M}\p{N}_]+"#,
             #"(?<!\w)@[\p{L}\p{N}_.-]+"#
         ]
 
@@ -205,21 +229,15 @@ private extension NoteTranslationService {
         var replacements: [String: String] = [:]
 
         for (index, entity) in selected.reversed().enumerated() {
-            let token = "PRIMALENTITY_\(index)_TOKEN"
+            let token = "\(prefix)\(index)_TOKEN"
             replacements[token] = entity.value
             protectedText = (protectedText as NSString).replacingCharacters(in: entity.range, with: token)
         }
 
-        return ProtectedText(text: protectedText, replacements: replacements)
+        return ProtectedText(text: protectedText, replacements: replacements, prefix: prefix)
     }
 
-    func restoreEntities(in text: String, replacements: [String: String]) -> String {
-        replacements.reduce(text) { partial, replacement in
-            partial.replacingOccurrences(of: replacement.key, with: replacement.value)
-        }
-    }
-
-    func detectedLanguage(from value: Any?) -> String? {
+    private func detectedLanguage(from value: Any?) -> String? {
         if let string = value as? String {
             return string
         }
