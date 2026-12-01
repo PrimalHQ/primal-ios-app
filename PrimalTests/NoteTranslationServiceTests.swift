@@ -2,6 +2,25 @@ import XCTest
 @testable import Primal
 
 final class NoteTranslationServiceTests: XCTestCase {
+    func testValidatesProviderURLBeforeSaving() {
+        XCTAssertEqual(
+            NoteTranslationSettings.validatedEndpoint("  https://translate.example/translate  ")?.absoluteString,
+            "https://translate.example/translate"
+        )
+        XCTAssertNil(NoteTranslationSettings.validatedEndpoint("http://translate.example/translate"))
+        XCTAssertNil(NoteTranslationSettings.validatedEndpoint("https://user:password@translate.example/translate"))
+        XCTAssertNil(NoteTranslationSettings.validatedEndpoint("translate.example/translate"))
+        XCTAssertNil(NoteTranslationSettings.validatedEndpoint("https://translate.example/translate#fragment"))
+    }
+
+    func testNormalizesLanguageCodes() {
+        XCTAssertEqual(NoteTranslationSettings.validatedLanguage(" PT-br "), "pt-br")
+        XCTAssertEqual(NoteTranslationSettings.validatedLanguage(" es "), "es")
+        XCTAssertNil(NoteTranslationSettings.validatedLanguage("Portuguese"))
+        XCTAssertNil(NoteTranslationSettings.validatedLanguage("en 1"))
+        XCTAssertNil(NoteTranslationSettings.validatedLanguage(""))
+    }
+
     func testRoundTripsProtectedEntitiesLiterally() {
         let entities = ["https://example.org/?q=$&", "nostr:npub1example", "#cafe\u{0301}"]
         let suffix = entities.joined(separator: " ")

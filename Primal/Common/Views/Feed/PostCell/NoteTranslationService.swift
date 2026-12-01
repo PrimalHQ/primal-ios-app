@@ -4,9 +4,16 @@
 //
 
 import Foundation
+import Security
 
 struct NoteTranslationSettings {
     private static let defaults = UserDefaults.standard
+    static let defaultEndpointURL = URL(string: "https://libretranslate.com/translate")!
+    private static let apiKeyQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "Primal.NoteTranslation",
+        kSecAttrAccount as String: "apiKey"
+    ]
 
     static var isEnabled: Bool {
         get {
@@ -18,17 +25,53 @@ struct NoteTranslationSettings {
 
     static var endpointURL: URL {
         get {
-            if let string = defaults.string(forKey: "noteTranslationEndpointURL"), let url = URL(string: string) {
+            if let string = defaults.string(forKey: "noteTranslationEndpointURL"), let url = validatedEndpoint(string) {
                 return url
             }
-            return URL(string: "https://libretranslate.com/translate")!
+            return defaultEndpointURL
         }
         set { defaults.set(newValue.absoluteString, forKey: "noteTranslationEndpointURL") }
     }
 
     static var apiKey: String {
-        get { defaults.string(forKey: "noteTranslationAPIKey") ?? "" }
-        set { defaults.set(newValue, forKey: "noteTranslationAPIKey") }
+        var query = apiKeyQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data
+        else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func saveAPIKey(_ value: String) -> Bool {
+        if value.isEmpty {
+            let status = SecItemDelete(apiKeyQuery as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+
+        let attributes = [kSecValueData as String: Data(value.utf8)]
+        let status = SecItemUpdate(apiKeyQuery as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+
+        var item = apiKeyQuery
+        item[kSecValueData as String] = attributes[kSecValueData as String]
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func validatedEndpoint(_ text: String) -> URL? {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.fragment == nil
+        else { return nil }
+        return url
+    }
+
+    static func validatedLanguage(_ text: String) -> String? {
+        let code = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return code.range(of: #"^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$"#, options: .regularExpression) == nil ? nil : code
     }
 
     static var targetLanguage: String {
@@ -85,7 +128,8 @@ final class NoteTranslationService {
         }
 
         let targetLanguage = NoteTranslationSettings.targetLanguage
-        let cacheKey = cacheKey(for: trimmed, targetLanguage: targetLanguage)
+        let endpoint = NoteTranslationSettings.endpointURL
+        let cacheKey = cacheKey(for: trimmed, targetLanguage: targetLanguage, endpoint: endpoint)
 
         if let cached = cache.object(forKey: cacheKey as NSString) {
             completion(.success(.init(translatedText: cached.translatedText, detectedLanguage: cached.detectedLanguage)))
@@ -93,7 +137,7 @@ final class NoteTranslationService {
         }
 
         let protectedText = Self.protectEntities(in: trimmed)
-        var request = URLRequest(url: NoteTranslationSettings.endpointURL)
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
@@ -185,8 +229,8 @@ extension NoteTranslationService {
         let value: String
     }
 
-    private func cacheKey(for text: String, targetLanguage: String) -> String {
-        "\(targetLanguage)|\(NoteTranslationSettings.endpointURL.absoluteString)|\(text)"
+    private func cacheKey(for text: String, targetLanguage: String, endpoint: URL) -> String {
+        "\(targetLanguage)|\(endpoint.absoluteString)|\(text)"
             .data(using: .utf8)?
             .hash256() ?? UUID().uuidString
     }
