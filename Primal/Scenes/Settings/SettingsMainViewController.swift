@@ -61,6 +61,13 @@ class SettingsMainViewController: UIViewController, Themeable {
         updateTheme()
     }
     
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+        mainTabBarController?.setTabBarHidden(true, animated: animated)
+    }
+    
     func updateTheme() {
         view.backgroundColor = .background
         
@@ -73,6 +80,9 @@ class SettingsMainViewController: UIViewController, Themeable {
 private extension SettingsMainViewController {
     func setupView() {
         title = "Settings"
+        // Stable handle for UI automation, so a test can identify this screen without
+        // matching on the visible title.
+        view.accessibilityIdentifier = "settingsScreen"
         
         let keys = SettingsOptionButton(title: "Account")
         let wallet = SettingsOptionButton(title: "Wallet")

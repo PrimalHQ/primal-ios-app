@@ -211,6 +211,7 @@ class PostCell: UITableViewCell {
         translationView.configure(with: content.text)
         mainImages.resources = content.mediaResources
         mainImages.thumbnails = content.videoThumbnails
+        mainImages.updateTheme()
         
         let postInfo = content.postInfo
         
