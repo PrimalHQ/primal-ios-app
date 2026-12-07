@@ -15,7 +15,12 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
 
     var useShortText: Bool { true }
 
+    private(set) var currentContent: ParsedContent?
+
     let selectionTextView = UITextView()
+    let translateView = NoteTranslateView()
+    private let translateContainer = UIView()
+    private lazy var stack = UIStackView(arrangedSubviews: [selectionTextView, translateContainer])
 
     var heightC: NSLayoutConstraint?
 
@@ -28,6 +33,10 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func update(_ parsedContent: ParsedContent) {
+        currentContent = parsedContent
+        // May apply a cached translation synchronously; do it before
+        // reading the attributed text so the cell renders the right state.
+        NoteTranslationManager.instance.autoTranslateIfNeeded(parsedContent)
         selectionTextView.attributedText = parsedContent.attributedText
 
         heightC?.isActive = false
@@ -36,21 +45,38 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
         heightC?.priority = .defaultHigh
         heightC?.isActive = true
 
+        translateView.update(with: parsedContent)
+        translateContainer.isHidden = translateView.isHidden
+
         updateTheme()
     }
 
     override func updateTheme() {
         super.updateTheme()
+        translateView.updateTheme()
     }
 }
 
 private extension MainThreadElementTextCell {
     func setup() {
-        contentContainer.addSubview(selectionTextView)
-        selectionTextView
+        contentContainer.addSubview(stack)
+        stack
             .pinToSuperview(edges: .horizontal, padding: -5)
             .pinToSuperview(edges: .top, padding: 3)
             .pinToSuperview(edges: .bottom, padding: -5)
+        stack.axis = .vertical
+        stack.spacing = 2
+
+        translateContainer.addSubview(translateView)
+        translateView
+            .pinToSuperview(edges: .leading, padding: 5)
+            .pinToSuperview(edges: .trailing)
+            .pinToSuperview(edges: .vertical)
+
+        translateView.onTap = { [weak self] in
+            guard let self else { return }
+            self.delegate?.postCellDidTap(self, .translate)
+        }
 
         selectionTextView.backgroundColor = .clear
         selectionTextView.linkTextAttributes = [:]
