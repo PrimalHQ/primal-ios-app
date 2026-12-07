@@ -35,6 +35,7 @@ enum PostCellEvent {
     case share
     case shareAsImage
     case copy(NoteCopiableProperty)
+    case translate
     case report
     case muteUser
     case toggleMutePost
