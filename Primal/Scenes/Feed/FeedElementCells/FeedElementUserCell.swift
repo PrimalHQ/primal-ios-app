@@ -234,6 +234,10 @@ extension ParsedContent {
         ]
         actionsData.append(contentsOf: mainData)
         
+        if NoteTranslationPresenter.isAvailable, !post.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            actionsData.append(("Translate Note", UIImage(systemName: "translate") ?? .menuCopyText, .translate, []))
+        }
+        
         if user.data.pubkey != IdentityManager.instance.userHexPubkey {
             actionsData.append((userMuteTitle, .blockIcon, .muteUser, .destructive))
         }

@@ -10,6 +10,9 @@ import Combine
 import UIKit
 import SwiftUI
 import SafariServices
+#if canImport(Translation)
+import Translation
+#endif
 import Lottie
 import Kingfisher
 import StoreKit
@@ -517,6 +520,8 @@ class NoteViewController: UIViewController, UITableViewDelegate, Themeable, Wall
         case .copy(let property):
             UIPasteboard.general.string = post.propertyText(property)
             showToast("Copied!")
+        case .translate:
+            NoteTranslationPresenter.present(text: post.post.content, from: self)
         case .report:
             present(PopupReportContentController(post), animated: true)
         case .muteUser:
@@ -883,3 +888,54 @@ extension NoteViewController: PostCellDelegate {
         show(ProfileViewController(profile: zap.user), sender: nil)
     }
 }
+
+// MARK: - Note translation
+
+/// Shows Apple's on-device translation sheet (iOS 17.4+) for a note.
+/// Translation runs through the system Translation framework, so Primal needs
+/// no server, API key or third-party service, and the user picks / downloads
+/// languages in the familiar system UI. On older iOS the menu item is hidden.
+enum NoteTranslationPresenter {
+    static var isAvailable: Bool {
+        #if canImport(Translation)
+        if #available(iOS 17.4, *) { return true }
+        #endif
+        return false
+    }
+
+    static func present(text: String, from viewController: UIViewController) {
+        #if canImport(Translation)
+        guard #available(iOS 17.4, *) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        host.rootView = AnyView(NoteTranslationHostView(text: trimmed) { [weak host] in
+            host?.dismiss(animated: false)
+        })
+        host.modalPresentationStyle = .overFullScreen
+        host.view.backgroundColor = .clear
+        viewController.present(host, animated: false)
+        #endif
+    }
+}
+
+#if canImport(Translation)
+@available(iOS 17.4, *)
+private struct NoteTranslationHostView: View {
+    let text: String
+    let onDismiss: () -> Void
+
+    @State private var isPresented = false
+
+    var body: some View {
+        Color.clear
+            .ignoresSafeArea()
+            .translationPresentation(isPresented: $isPresented, text: text)
+            .onAppear { isPresented = true }
+            .onChange(of: isPresented) { _, shown in
+                if !shown { onDismiss() }
+            }
+    }
+}
+#endif
