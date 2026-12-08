@@ -265,6 +265,198 @@ final class LibreTranslateClientTests: XCTestCase {
     }
 }
 
+final class NoteTranslationProviderSelectorTests: XCTestCase {
+    private func kinds(
+        preference: NoteTranslationProviderPreference = .automatic,
+        availability: AppleTranslationAvailability,
+        hasEndpoint: Bool = true,
+        source: String? = "es",
+        target: String = "en"
+    ) -> [NoteTranslationProviderKind] {
+        NoteTranslationProviderSelector.orderedKinds(
+            preference: preference,
+            appleAvailability: availability,
+            hasLibreEndpoint: hasEndpoint,
+            sourceLanguageCode: source,
+            targetLanguageCode: target
+        )
+    }
+
+    func testAutomaticPrefersAppleWhenInstalled() {
+        XCTAssertEqual(kinds(availability: .installed), [.appleOnDevice, .libreTranslate])
+    }
+
+    func testAutomaticPrefersAppleWhenDownloadable() {
+        XCTAssertEqual(kinds(availability: .supportedNotInstalled), [.appleOnDevice, .libreTranslate])
+    }
+
+    func testAutomaticAttemptsAppleWithUnknownSource() {
+        XCTAssertEqual(kinds(availability: .unknownSource, source: nil), [.appleOnDevice, .libreTranslate])
+    }
+
+    func testAutomaticAppleOnlyWithoutEndpoint() {
+        XCTAssertEqual(kinds(availability: .installed, hasEndpoint: false), [.appleOnDevice])
+    }
+
+    func testAutomaticFallsBackWhenPairUnsupported() {
+        XCTAssertEqual(kinds(availability: .unsupported), [.libreTranslate])
+        XCTAssertEqual(kinds(availability: .unsupported, hasEndpoint: false), [])
+    }
+
+    func testAutomaticFallsBackWhenOSUnavailable() {
+        XCTAssertEqual(kinds(availability: .unavailable), [.libreTranslate])
+        XCTAssertEqual(kinds(availability: .unavailable, hasEndpoint: false), [])
+    }
+
+    func testAutomaticSkipsAppleForSameLanguage() {
+        XCTAssertEqual(kinds(availability: .installed, source: "en", target: "en"), [.libreTranslate])
+    }
+
+    func testLibreOnlyNeverUsesApple() {
+        XCTAssertEqual(kinds(preference: .libreTranslateOnly, availability: .installed), [.libreTranslate])
+        XCTAssertEqual(kinds(preference: .libreTranslateOnly, availability: .installed, hasEndpoint: false), [])
+    }
+
+    func testRequiresSettingsMatrix() {
+        let endpoint = URL(string: "https://example.com")
+        // Endpoint configured: never needs settings.
+        XCTAssertFalse(NoteTranslationSettings.requiresSettings(
+            preference: .libreTranslateOnly, endpoint: endpoint, appleOSSupported: false))
+        XCTAssertFalse(NoteTranslationSettings.requiresSettings(
+            preference: .automatic, endpoint: endpoint, appleOSSupported: false))
+        // No endpoint: LibreTranslate-only always needs one.
+        XCTAssertTrue(NoteTranslationSettings.requiresSettings(
+            preference: .libreTranslateOnly, endpoint: nil, appleOSSupported: true))
+        // No endpoint: automatic needs one only without the on-device provider.
+        XCTAssertFalse(NoteTranslationSettings.requiresSettings(
+            preference: .automatic, endpoint: nil, appleOSSupported: true))
+        XCTAssertTrue(NoteTranslationSettings.requiresSettings(
+            preference: .automatic, endpoint: nil, appleOSSupported: false))
+    }
+
+    func testProviderPreferenceParsing() {
+        XCTAssertEqual(NoteTranslationProviderPreference.fromStoredValue(nil), .automatic)
+        XCTAssertEqual(NoteTranslationProviderPreference.fromStoredValue("garbage"), .automatic)
+        XCTAssertEqual(NoteTranslationProviderPreference.fromStoredValue("automatic"), .automatic)
+        XCTAssertEqual(NoteTranslationProviderPreference.fromStoredValue("libreTranslateOnly"), .libreTranslateOnly)
+    }
+
+    func testAppleLanguageIdentifierMapping() {
+        XCTAssertEqual(NoteTranslationLanguage.appleIdentifier(forCode: "en"), "en")
+        XCTAssertEqual(NoteTranslationLanguage.appleIdentifier(forCode: "es"), "es")
+        XCTAssertEqual(NoteTranslationLanguage.appleIdentifier(forCode: "zh"), "zh-Hans")
+        XCTAssertEqual(NoteTranslationLanguage.appleIdentifier(forCode: "zt"), "zh-Hant")
+        XCTAssertEqual(NoteTranslationLanguage.code(forAppleIdentifier: "en-US"), "en")
+        XCTAssertEqual(NoteTranslationLanguage.code(forAppleIdentifier: "zh-Hans"), "zh")
+        XCTAssertEqual(NoteTranslationLanguage.code(forAppleIdentifier: "zh-Hant"), "zt")
+        XCTAssertEqual(NoteTranslationLanguage.code(forAppleIdentifier: "pt-BR"), "pt")
+    }
+
+    func testCacheKeyDiffersByProvider() {
+        let endpoint = URL(string: "https://example.com")!
+        let appleKey = NoteTranslationManager.cacheKey(
+            text: "Hola", target: "en",
+            providerFingerprint: NoteTranslationManager.fingerprint(for: .appleOnDevice, endpoint: endpoint)
+        )
+        let libreKey = NoteTranslationManager.cacheKey(text: "Hola", target: "en", endpoint: endpoint)
+        XCTAssertNotEqual(appleKey, libreKey)
+        // The endpoint convenience key is the LibreTranslate provider key.
+        XCTAssertEqual(libreKey, NoteTranslationManager.cacheKey(
+            text: "Hola", target: "en",
+            providerFingerprint: NoteTranslationManager.fingerprint(for: .libreTranslate, endpoint: endpoint)
+        ))
+    }
+}
+
+final class NoteTranslationProviderRunnerTests: XCTestCase {
+    private enum StubError: Error { case boom }
+
+    private func maskedHola() -> NoteTranslationMaskedText {
+        NoteTranslationMasking.mask(text: "Hola #nostr mundo")
+    }
+
+    func testAppleSuccessSkipsFallback() async throws {
+        var libreCalled = false
+        let attempts = [
+            NoteTranslationAttempt(kind: .appleOnDevice) {
+                NoteTranslationResult(text: "Hello ⌜NT0⌟ world", sourceLanguage: "es")
+            },
+            NoteTranslationAttempt(kind: .libreTranslate) {
+                libreCalled = true
+                return NoteTranslationResult(text: "Hello ⌜NT0⌟ world", sourceLanguage: "es")
+            }
+        ]
+        let (kind, result) = try await NoteTranslationProviderRunner.firstSuccess(
+            attempts: attempts, masked: maskedHola()
+        )
+        XCTAssertEqual(kind, .appleOnDevice)
+        XCTAssertEqual(result.text, "Hello #nostr world")
+        XCTAssertEqual(result.sourceLanguage, "es")
+        XCTAssertFalse(libreCalled)
+    }
+
+    func testAppleFailureFallsBackToLibre() async throws {
+        let attempts = [
+            NoteTranslationAttempt(kind: .appleOnDevice) { throw StubError.boom },
+            NoteTranslationAttempt(kind: .libreTranslate) {
+                NoteTranslationResult(text: "Hello ⌜NT0⌟ world", sourceLanguage: "es")
+            }
+        ]
+        let (kind, result) = try await NoteTranslationProviderRunner.firstSuccess(
+            attempts: attempts, masked: maskedHola()
+        )
+        XCTAssertEqual(kind, .libreTranslate)
+        XCTAssertEqual(result.text, "Hello #nostr world")
+    }
+
+    func testMissingMarkerFallsBackToLibre() async throws {
+        let attempts = [
+            // On-device output dropped the marker: must not be applied.
+            NoteTranslationAttempt(kind: .appleOnDevice) {
+                NoteTranslationResult(text: "Hello world", sourceLanguage: "es")
+            },
+            NoteTranslationAttempt(kind: .libreTranslate) {
+                NoteTranslationResult(text: "Hello ⌜NT0⌟ world", sourceLanguage: "es")
+            }
+        ]
+        let (kind, result) = try await NoteTranslationProviderRunner.firstSuccess(
+            attempts: attempts, masked: maskedHola()
+        )
+        XCTAssertEqual(kind, .libreTranslate)
+        XCTAssertEqual(result.text, "Hello #nostr world")
+    }
+
+    func testAllProvidersFailingThrows() async {
+        let attempts = [
+            NoteTranslationAttempt(kind: .appleOnDevice) { throw StubError.boom },
+            NoteTranslationAttempt(kind: .libreTranslate) {
+                NoteTranslationResult(text: "Hello world", sourceLanguage: nil)
+            }
+        ]
+        do {
+            _ = try await NoteTranslationProviderRunner.firstSuccess(
+                attempts: attempts, masked: maskedHola()
+            )
+            XCTFail("expected failure")
+        } catch NoteTranslationMaskingError.missingMarker(0) {
+            // Last provider's masking failure propagates.
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testNoAttemptsThrowsNotConfigured() async {
+        do {
+            _ = try await NoteTranslationProviderRunner.firstSuccess(attempts: [], masked: maskedHola())
+            XCTFail("expected failure")
+        } catch NoteTranslationError.notConfigured {
+            // Expected.
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+}
+
 /// URLProtocol stub so provider tests never touch the network.
 final class StubURLProtocol: URLProtocol {
     static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?

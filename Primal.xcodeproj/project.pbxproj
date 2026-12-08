@@ -35,6 +35,7 @@
 		9F99973D8278ABD939E9CC21 /* NoteTranslationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A03311C40A72640CFBF462 /* NoteTranslationSettings.swift */; };
 		D7D64C8CC680DD2C435566A2 /* NoteTranslationMasking.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD72967D0AC5A09B651D93BB /* NoteTranslationMasking.swift */; };
 		597F02BD83888B166D93C5DB /* NoteTranslationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2145541EAB240BBA35E58A6 /* NoteTranslationManager.swift */; };
+		ABD0B5AE39BD7E291014AED3 /* NoteTranslationAppleProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = C527455DF7D36919FD6C1FFC /* NoteTranslationAppleProvider.swift */; };
 		9344DB312A1D28EB00C9F281 /* NostrKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9344DB302A1D28EB00C9F281 /* NostrKind.swift */; };
 		9363DE712A30DD9E0060F4BD /* DeeplinkHandlerProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9363DE702A30DD9E0060F4BD /* DeeplinkHandlerProtocol.swift */; };
 		9363DE732A30DDB90060F4BD /* DeeplinkHandlerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9363DE722A30DDB90060F4BD /* DeeplinkHandlerCoordinator.swift */; };
@@ -874,6 +875,7 @@
 		95A03311C40A72640CFBF462 /* NoteTranslationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationSettings.swift; sourceTree = "<group>"; };
 		DD72967D0AC5A09B651D93BB /* NoteTranslationMasking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationMasking.swift; sourceTree = "<group>"; };
 		F2145541EAB240BBA35E58A6 /* NoteTranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationManager.swift; sourceTree = "<group>"; };
+		C527455DF7D36919FD6C1FFC /* NoteTranslationAppleProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationAppleProvider.swift; sourceTree = "<group>"; };
 		9344DB302A1D28EB00C9F281 /* NostrKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrKind.swift; sourceTree = "<group>"; };
 		9363DE702A30DD9E0060F4BD /* DeeplinkHandlerProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeeplinkHandlerProtocol.swift; sourceTree = "<group>"; };
 		9363DE722A30DDB90060F4BD /* DeeplinkHandlerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeeplinkHandlerCoordinator.swift; sourceTree = "<group>"; };
@@ -1768,6 +1770,7 @@
 				95A03311C40A72640CFBF462 /* NoteTranslationSettings.swift */,
 				DD72967D0AC5A09B651D93BB /* NoteTranslationMasking.swift */,
 				F2145541EAB240BBA35E58A6 /* NoteTranslationManager.swift */,
+				C527455DF7D36919FD6C1FFC /* NoteTranslationAppleProvider.swift */,
 			);
 			path = Notes;
 			sourceTree = "<group>";
@@ -4471,6 +4474,7 @@
 				9F99973D8278ABD939E9CC21 /* NoteTranslationSettings.swift in Sources */,
 				D7D64C8CC680DD2C435566A2 /* NoteTranslationMasking.swift in Sources */,
 				597F02BD83888B166D93C5DB /* NoteTranslationManager.swift in Sources */,
+				ABD0B5AE39BD7E291014AED3 /* NoteTranslationAppleProvider.swift in Sources */,
 				B9E67EAA2D09D8FA006BB397 /* ThreadElementUserCell.swift in Sources */,
 				B91E56E82CB9843A00C14809 /* AdvancedSearchMenuItemView.swift in Sources */,
 				B9E67E7D2D075E35006BB397 /* FeedElementUserCell.swift in Sources */,

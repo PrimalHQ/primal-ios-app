@@ -2,15 +2,18 @@
 //  NoteTranslationManager.swift
 //  Primal
 //
-//  Orchestrates inline note translation: entity masking, the
-//  user-configured LibreTranslate-compatible provider, a bounded
-//  in-memory cache, and change notifications for visible cells.
+//  Orchestrates inline note translation: entity masking, provider
+//  selection (Apple's on-device Translation framework first when the
+//  automatic preference is on, then the user-configured
+//  LibreTranslate-compatible provider), a bounded in-memory cache, and
+//  change notifications for visible cells.
 //
-//  Fail-closed by design: with no endpoint configured, no request is ever
-//  made and the original text stays untouched. Note text is only sent to
-//  the endpoint the user configured, only for notes they choose to
+//  Fail-closed by design: with no usable provider, no request is ever
+//  made and the original text stays untouched. Note text is only sent
+//  to the endpoint the user configured, only for notes they choose to
 //  translate (or all eligible notes when auto-translate is on), and
-//  entities are masked out before anything leaves the device.
+//  entities are masked out before anything leaves the device — the
+//  on-device provider receives the same masked text.
 //
 
 import CryptoKit
@@ -25,6 +28,9 @@ enum NoteTranslationError: Error {
     case provider(statusCode: Int)
     case invalidResponse
     case network(Error)
+    /// The on-device provider cannot run (OS too old, no host window,
+    /// or its session timed out); callers fall back to the next provider.
+    case onDeviceUnavailable
 }
 
 struct NoteTranslationResult {
@@ -33,7 +39,7 @@ struct NoteTranslationResult {
 }
 
 /// Bounded LRU cache for translations, keyed by content + target +
-/// endpoint so changing provider settings never serves stale results.
+/// provider so changing provider settings never serves stale results.
 final class NoteTranslationCache {
     private struct Entry {
         let result: NoteTranslationResult
@@ -166,6 +172,11 @@ final class NoteTranslationManager {
     var client = LibreTranslateClient()
     let cache = NoteTranslationCache()
     private var inFlight: Set<String> = []
+    /// Language pairs the on-device provider definitively cannot
+    /// translate (learned from an async availability check). With no
+    /// endpoint configured, tapping Translate for such a pair routes
+    /// straight to settings instead of failing again.
+    private var unsupportedApplePairs: Set<String> = []
 
     private init() {}
 
@@ -196,22 +207,33 @@ final class NoteTranslationManager {
     @discardableResult
     func startTranslation(for content: ParsedContent) -> NoteTranslationAction {
         guard NoteTranslationSettings.isEnabled, content.isTranslatable else { return .ignored }
-        guard let endpoint = NoteTranslationSettings.endpoint else { return .needsSettings }
+        let preference = NoteTranslationSettings.providerPreference
+        let endpoint = NoteTranslationSettings.endpoint
+        // On iOS 18+ the automatic preference can translate on-device
+        // with no endpoint configured; only route to settings when no
+        // provider could possibly run.
+        guard !NoteTranslationSettings.requiresSettings(
+            preference: preference,
+            endpoint: endpoint,
+            appleOSSupported: AppleNoteTranslationProvider.isOSSupported
+        ) else { return .needsSettings }
         guard content.translationState != .translating else { return .ignored }
 
         let target = NoteTranslationSettings.targetLanguage.code
         let sourceText = content.untranslatedText
         let knownRanges = content.originalText == nil ? content.translationKnownRanges : content.originalKnownRanges
-        let cacheKey = Self.cacheKey(text: sourceText, target: target, endpoint: endpoint)
-
-        if let cached = cache.get(cacheKey) {
-            content.applyTranslation(cached.text, sourceLanguage: cached.sourceLanguage ?? content.detectedSourceLanguage)
-            notifyChange(content)
-            return .started
+        let detectedSource = content.detectedSourceLanguage
+        let pairKey = "\(detectedSource ?? "?")|\(target)"
+        if preference == .automatic, endpoint == nil, unsupportedApplePairs.contains(pairKey) {
+            return .needsSettings
         }
+        let flightKey = Self.cacheKey(
+            text: sourceText, target: target,
+            providerFingerprint: "flight|\(preference.rawValue)|\(endpoint?.absoluteString ?? "none")"
+        )
 
-        guard !inFlight.contains(cacheKey) else { return .ignored }
-        inFlight.insert(cacheKey)
+        guard !inFlight.contains(flightKey) else { return .ignored }
+        inFlight.insert(flightKey)
         content.translationState = .translating
         notifyChange(content)
 
@@ -220,28 +242,87 @@ final class NoteTranslationManager {
         let client = self.client
 
         Task { [weak self] in
-            let outcome: Result<NoteTranslationResult, Error>
+            let outcome: Result<(kind: NoteTranslationProviderKind, result: NoteTranslationResult), Error>
+            var noProviderAvailable = false
             do {
-                let providerResult = try await client.translate(
-                    text: masked.text, target: target, endpoint: endpoint, apiKey: apiKey
+                // Provider order is decided after the on-device
+                // availability check, so a cached result is only served
+                // from the provider that would run first today.
+                let appleAvailability: AppleTranslationAvailability
+                if preference == .automatic {
+                    appleAvailability = await AppleNoteTranslationProvider.availability(
+                        sourceLanguageCode: detectedSource,
+                        targetLanguageCode: target,
+                        sampleText: masked.text
+                    )
+                } else {
+                    appleAvailability = .unavailable
+                }
+                let kinds = NoteTranslationProviderSelector.orderedKinds(
+                    preference: preference,
+                    appleAvailability: appleAvailability,
+                    hasLibreEndpoint: endpoint != nil,
+                    sourceLanguageCode: detectedSource,
+                    targetLanguageCode: target
                 )
-                let restored = try NoteTranslationMasking.restore(translated: providerResult.text, masked: masked)
-                outcome = .success(NoteTranslationResult(text: restored, sourceLanguage: providerResult.sourceLanguage))
+                guard !kinds.isEmpty else {
+                    noProviderAvailable = true
+                    throw NoteTranslationError.notConfigured
+                }
+
+                if let cached = await self?.cachedResult(
+                    kinds: kinds, sourceText: sourceText, target: target, endpoint: endpoint
+                ) {
+                    outcome = .success(cached)
+                } else {
+                    let attempts = kinds.map { kind in
+                        NoteTranslationAttempt(kind: kind) {
+                            switch kind {
+                            case .appleOnDevice:
+                                return try await AppleNoteTranslationProvider.translate(
+                                    text: masked.text,
+                                    sourceLanguageCode: detectedSource,
+                                    targetLanguageCode: target
+                                )
+                            case .libreTranslate:
+                                guard let endpoint else {
+                                    throw NoteTranslationError.notConfigured
+                                }
+                                return try await client.translate(
+                                    text: masked.text, target: target,
+                                    endpoint: endpoint, apiKey: apiKey
+                                )
+                            }
+                        }
+                    }
+                    outcome = .success(try await NoteTranslationProviderRunner.firstSuccess(
+                        attempts: attempts, masked: masked
+                    ))
+                }
             } catch {
                 outcome = .failure(error)
             }
 
             await MainActor.run {
                 guard let self else { return }
-                self.inFlight.remove(cacheKey)
+                self.inFlight.remove(flightKey)
                 switch outcome {
-                case .success(let result):
-                    self.cache.set(cacheKey, result: result)
+                case .success(let translated):
+                    let kind = translated.kind
+                    let result = translated.result
+                    let key = Self.cacheKey(
+                        text: sourceText, target: target,
+                        providerFingerprint: Self.fingerprint(for: kind, endpoint: endpoint)
+                    )
+                    self.cache.set(key, result: result)
                     // Only apply if the note is still waiting for this result.
                     if content.translationState == .translating {
                         content.applyTranslation(result.text, sourceLanguage: result.sourceLanguage ?? content.detectedSourceLanguage)
                     }
                 case .failure:
+                    if noProviderAvailable {
+                        self.unsupportedApplePairs.insert(pairKey)
+                    }
                     if content.translationState == .translating {
                         content.translationState = .failed
                     }
@@ -256,10 +337,45 @@ final class NoteTranslationManager {
         cache.clear()
     }
 
-    static func cacheKey(text: String, target: String, endpoint: URL) -> String {
+    /// First cache hit in provider order, checked on the main actor
+    /// because the cache is main-confined like the rest of the manager.
+    @MainActor
+    private func cachedResult(
+        kinds: [NoteTranslationProviderKind],
+        sourceText: String,
+        target: String,
+        endpoint: URL?
+    ) -> (kind: NoteTranslationProviderKind, result: NoteTranslationResult)? {
+        for kind in kinds {
+            let key = Self.cacheKey(
+                text: sourceText, target: target,
+                providerFingerprint: Self.fingerprint(for: kind, endpoint: endpoint)
+            )
+            if let hit = cache.get(key) { return (kind: kind, result: hit) }
+        }
+        return nil
+    }
+
+    /// Cache fingerprint for a provider: on-device results are keyed
+    /// separately from each LibreTranslate endpoint's results.
+    static func fingerprint(for kind: NoteTranslationProviderKind, endpoint: URL?) -> String {
+        switch kind {
+        case .appleOnDevice: return kind.cacheFingerprint
+        case .libreTranslate: return "\(kind.cacheFingerprint)|\(endpoint?.absoluteString ?? "none")"
+        }
+    }
+
+    static func cacheKey(text: String, target: String, providerFingerprint: String) -> String {
         let digest = SHA256.hash(data: Data(text.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "\(hex)|\(target)|\(endpoint.absoluteString)"
+        return "\(hex)|\(target)|\(providerFingerprint)"
+    }
+
+    static func cacheKey(text: String, target: String, endpoint: URL) -> String {
+        cacheKey(
+            text: text, target: target,
+            providerFingerprint: fingerprint(for: .libreTranslate, endpoint: endpoint)
+        )
     }
 
     private func notifyChange(_ content: ParsedContent) {

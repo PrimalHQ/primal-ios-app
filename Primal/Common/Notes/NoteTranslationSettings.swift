@@ -15,6 +15,40 @@ extension String {
     static let noteTranslationAutoKey = "noteTranslationAutoKey"
     static let noteTranslationTargetLanguageKey = "noteTranslationTargetLanguageKey"
     static let noteTranslationEndpointKey = "noteTranslationEndpointKey"
+    static let noteTranslationProviderKey = "noteTranslationProviderKey"
+}
+
+/// Which translation providers may run, in which order.
+///
+/// `automatic` prefers Apple's on-device Translation framework (iOS 18+)
+/// and falls back to the user-configured LibreTranslate endpoint when the
+/// on-device pair is unavailable or translation fails. `libreTranslateOnly`
+/// never uses the on-device provider.
+enum NoteTranslationProviderPreference: String, CaseIterable {
+    case automatic
+    case libreTranslateOnly
+
+    var displayName: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .libreTranslateOnly: return "LibreTranslate only"
+        }
+    }
+
+    var detailText: String {
+        switch self {
+        case .automatic:
+            return "Apple on-device translation first (iOS 18+), then your LibreTranslate endpoint"
+        case .libreTranslateOnly:
+            return "Always use your LibreTranslate endpoint"
+        }
+    }
+
+    /// Parses a stored raw value; anything unknown falls back to the
+    /// default so a corrupt preference can never disable translation.
+    static func fromStoredValue(_ raw: String?) -> NoteTranslationProviderPreference {
+        raw.flatMap(NoteTranslationProviderPreference.init(rawValue:)) ?? .automatic
+    }
 }
 
 struct NoteTranslationLanguage: Hashable {
@@ -47,6 +81,26 @@ struct NoteTranslationLanguage: Hashable {
         let identifier = Locale.preferredLanguages.first ?? "en"
         let code = normalizedCode(forLocaleIdentifier: identifier)
         return supported.first(where: { $0.code == code }) ?? NoteTranslationLanguage(code: code)
+    }
+
+    /// Maps a LibreTranslate-style code to the BCP 47 identifier Apple's
+    /// Translation framework expects. Chinese is the only special case:
+    /// LibreTranslate splits it into "zh" (Simplified) and "zt"
+    /// (Traditional), Apple uses script subtags. Other codes pass through;
+    /// the framework matches them to a supported language (e.g. "pt" to
+    /// Portuguese (Brazil)).
+    static func appleIdentifier(forCode code: String) -> String {
+        switch code {
+        case "zt": return "zh-Hant"
+        case "zh": return "zh-Hans"
+        default: return code
+        }
+    }
+
+    /// Maps an Apple `Locale.Language` identifier back to a
+    /// LibreTranslate-style code (the inverse of `appleIdentifier`).
+    static func code(forAppleIdentifier identifier: String) -> String {
+        normalizedCode(forLocaleIdentifier: identifier)
     }
 }
 
@@ -85,9 +139,34 @@ enum NoteTranslationSettings {
     /// Validated base URL of the configured LibreTranslate endpoint.
     static var endpoint: URL? { normalizedEndpoint(endpointText) }
 
-    /// True when a usable provider endpoint is configured. Translation is
-    /// fail-closed: without this, no request is ever made.
+    /// True when a usable LibreTranslate endpoint is configured. The
+    /// LibreTranslate provider is fail-closed: without this, no request
+    /// is ever made to it.
     static var isConfigured: Bool { endpoint != nil }
+
+    /// Provider order preference. Defaults to `automatic` (Apple
+    /// on-device first where available).
+    static var providerPreference: NoteTranslationProviderPreference {
+        get { .fromStoredValue(UserDefaults.standard.string(forKey: .noteTranslationProviderKey)) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: .noteTranslationProviderKey) }
+    }
+
+    /// True when tapping Translate can only lead to the settings screen
+    /// because no provider is usable: LibreTranslate-only (or an OS
+    /// without the on-device provider) and no endpoint configured. On
+    /// iOS 18+ with the automatic preference the on-device provider is
+    /// attempted first, so no endpoint is required up front.
+    static func requiresSettings(
+        preference: NoteTranslationProviderPreference,
+        endpoint: URL?,
+        appleOSSupported: Bool
+    ) -> Bool {
+        if endpoint != nil { return false }
+        switch preference {
+        case .libreTranslateOnly: return true
+        case .automatic: return !appleOSSupported
+        }
+    }
 
     private static let keychain = Keychain(service: "net.primal.noteTranslation")
 

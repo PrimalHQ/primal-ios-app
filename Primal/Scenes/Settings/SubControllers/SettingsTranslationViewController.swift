@@ -3,9 +3,10 @@
 //  Primal
 //
 //  Settings for inline note translation: enable/auto-translate toggles,
-//  target language, and the user-configured LibreTranslate-compatible
-//  provider endpoint + API key. Nothing is sent anywhere until the user
-//  configures an endpoint here.
+//  target language, provider preference (Apple on-device first, or
+//  LibreTranslate only), and the user-configured LibreTranslate-compatible
+//  endpoint + API key. On-device translation sends nothing anywhere;
+//  the endpoint is only used as configured here.
 //
 
 import UIKit
@@ -15,6 +16,8 @@ final class SettingsTranslationViewController: UIViewController, Themeable {
     private let autoSwitch = SettingsSwitchView("Auto-translate notes")
     private let languageButton = SettingsOptionButton(title: "Translate to")
     private let languageValueLabel = UILabel()
+    private let providerButton = SettingsOptionButton(title: "Provider")
+    private let providerValueLabel = UILabel()
     private let endpointField = SettingsTextFieldView(title: "LibreTranslate endpoint")
     private let apiKeyField = SettingsTextFieldView(title: "API key (optional)", isSecure: true)
     private let usePublicButton = UIButton(type: .system)
@@ -37,6 +40,8 @@ final class SettingsTranslationViewController: UIViewController, Themeable {
         navigationItem.leftBarButtonItem = customBackButton
         languageValueLabel.textColor = .foreground3
         languageValueLabel.font = .appFont(withSize: 16, weight: .regular)
+        providerValueLabel.textColor = .foreground3
+        providerValueLabel.font = .appFont(withSize: 16, weight: .regular)
         testStatusLabel.font = .appFont(withSize: 14, weight: .regular)
         [usePublicButton, testButton, clearCacheButton].forEach {
             $0.setTitleColor(.accent2, for: .normal)
@@ -54,15 +59,18 @@ private extension SettingsTranslationViewController {
 
         let stack = UIStackView(axis: .vertical, [
             enabledSwitch, SpacerView(height: 10),
-            descLabel("Show a Translate button under notes written in another language. Translation only happens through the provider you configure below — nothing is sent anywhere until you set an endpoint."),
+            descLabel("Show a Translate button under notes written in another language. With the Automatic provider, translation runs on-device with Apple's Translation framework on iOS 18 and later; otherwise it uses the provider you configure below."),
             SpacerView(height: 32),
             autoSwitch, SpacerView(height: 10),
             descLabel("Automatically translate notes as they appear in your feed instead of waiting for a tap."),
             SpacerView(height: 32),
             languageButton, SpacerView(height: 32),
             sectionTitle("TRANSLATION PROVIDER"), SpacerView(height: 12),
+            providerButton, SpacerView(height: 10),
+            descLabel(providerDescription),
+            SpacerView(height: 16),
             endpointField, SpacerView(height: 10),
-            descLabel("URL of a LibreTranslate-compatible server, for example your own self-hosted instance. Note text is sent only to this endpoint, with mentions, links, invoices and other entities masked out first."),
+            descLabel("URL of a LibreTranslate-compatible server, for example your own self-hosted instance. Used when on-device translation is unavailable for a language pair, or as the only provider with LibreTranslate only. Note text is sent only to this endpoint, with mentions, links, invoices and other entities masked out first."),
             SpacerView(height: 16),
             usePublicButton, SpacerView(height: 16),
             apiKeyField, SpacerView(height: 10),
@@ -98,6 +106,20 @@ private extension SettingsTranslationViewController {
             self.navigationController?.pushViewController(picker, animated: true)
         }), for: .touchUpInside)
 
+        providerButton.addSubview(providerValueLabel)
+        providerValueLabel
+            .pinToSuperview(edges: .trailing, padding: 48)
+            .centerToSuperview(axis: .vertical)
+        providerButton.addAction(.init(handler: { [weak self] _ in
+            guard let self else { return }
+            let picker = SettingsTranslationProviderController()
+            picker.onSelect = { [weak self] preference in
+                NoteTranslationSettings.providerPreference = preference
+                self?.updateProviderLabel()
+            }
+            self.navigationController?.pushViewController(picker, animated: true)
+        }), for: .touchUpInside)
+
         usePublicButton.setTitle("Use the public LibreTranslate instance", for: .normal)
         testButton.setTitle("Test connection", for: .normal)
         clearCacheButton.setTitle("Clear translation cache", for: .normal)
@@ -108,6 +130,7 @@ private extension SettingsTranslationViewController {
         endpointField.textField.text = NoteTranslationSettings.endpointText
         apiKeyField.textField.text = NoteTranslationSettings.apiKey
         updateLanguageLabel()
+        updateProviderLabel()
         updateEnabledState()
 
         enabledSwitch.switchView.addAction(.init(handler: { [weak self] _ in
@@ -148,7 +171,7 @@ private extension SettingsTranslationViewController {
 
     func updateEnabledState() {
         let enabled = enabledSwitch.switchView.isOn
-        [autoSwitch, languageButton, endpointField, apiKeyField, usePublicButton, testButton].forEach {
+        [autoSwitch, languageButton, providerButton, endpointField, apiKeyField, usePublicButton, testButton].forEach {
             $0.alpha = enabled ? 1 : 0.4
             $0.isUserInteractionEnabled = enabled
         }
@@ -156,6 +179,17 @@ private extension SettingsTranslationViewController {
 
     func updateLanguageLabel() {
         languageValueLabel.text = NoteTranslationSettings.targetLanguage.displayName
+    }
+
+    func updateProviderLabel() {
+        providerValueLabel.text = NoteTranslationSettings.providerPreference.displayName
+    }
+
+    var providerDescription: String {
+        if AppleNoteTranslationProvider.isOSSupported {
+            return "Automatic translates on-device with Apple's Translation framework when the language pair is available — iOS may ask to download a language the first time — and falls back to the endpoint below. On-device translation sends nothing to a server."
+        }
+        return "On-device translation needs iOS 18 or later. On this device the endpoint below is used."
     }
 
     func saveProviderFields() {
@@ -306,6 +340,54 @@ final class SettingsTranslationLanguageController: UITableViewController, Themea
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         onSelect?(languages[indexPath.row])
+        navigationController?.popViewController(animated: true)
+    }
+}
+
+/// Simple checkmark list for picking the translation provider order.
+final class SettingsTranslationProviderController: UITableViewController, Themeable {
+    var onSelect: ((NoteTranslationProviderPreference) -> Void)?
+
+    private let preferences = NoteTranslationProviderPreference.allCases
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Provider"
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "provider")
+        updateTheme()
+    }
+
+    func updateTheme() {
+        view.backgroundColor = .background
+        tableView.backgroundColor = .background
+        navigationItem.leftBarButtonItem = customBackButton
+        tableView.reloadData()
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        preferences.count
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "provider", for: indexPath)
+        let preference = preferences[indexPath.row]
+        var configuration = cell.defaultContentConfiguration()
+        configuration.text = preference.displayName
+        configuration.textProperties.color = .foreground
+        configuration.textProperties.font = .appFont(withSize: 16, weight: .regular)
+        configuration.secondaryText = preference.detailText
+        configuration.secondaryTextProperties.color = .foreground3
+        configuration.secondaryTextProperties.font = .appFont(withSize: 13, weight: .regular)
+        cell.contentConfiguration = configuration
+        cell.backgroundColor = .background
+        cell.accessoryType = preference == NoteTranslationSettings.providerPreference ? .checkmark : .none
+        cell.tintColor = .accent2
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        onSelect?(preferences[indexPath.row])
         navigationController?.popViewController(animated: true)
     }
 }
