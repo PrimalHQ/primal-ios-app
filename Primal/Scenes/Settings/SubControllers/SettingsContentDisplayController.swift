@@ -49,12 +49,15 @@ private extension SettingsContentDisplayController {
         
         let autoplay = SettingsSwitchView("Auto play videos")
         let animatedAvatars = SettingsSwitchView("Show animated avatars")
+        let translation = SettingsOptionButton(title: "Note Translation")
 
         let stack = UIStackView(axis: .vertical, [
             autoplay, SpacerView(height: 10),
             descLabel("Start playing videos automatically as you scroll the feed. Turn this off to use less network data."), SpacerView(height: 32),
             animatedAvatars, SpacerView(height: 10),
-            descLabel("Switch off to disable animated avatars in feeds. Profile will continue to show the full version."), SpacerView(height: 32)
+            descLabel("Switch off to disable animated avatars in feeds. Profile will continue to show the full version."), SpacerView(height: 32),
+            translation, SpacerView(height: 10),
+            descLabel("Translate notes written in another language, using a translation provider you configure.")
         ])
         
         let scroll = UIScrollView()
@@ -83,6 +86,10 @@ private extension SettingsContentDisplayController {
             ContentDisplaySettings.animatedAvatars = value
             ThemingManager.instance.themeDidChange()
         }), for: .valueChanged)
+        
+        translation.addAction(.init(handler: { [weak self] _ in
+            self?.navigationController?.pushViewController(SettingsTranslationViewController(), animated: true)
+        }), for: .touchUpInside)
     }
     
     func descLabel(_ text: String) -> UILabel {

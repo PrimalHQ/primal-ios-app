@@ -72,6 +72,9 @@ class NoteViewController: UIViewController, UITableViewDelegate, Themeable, Wall
         if let barForegroundObserver {
             NotificationCenter.default.removeObserver(barForegroundObserver)
         }
+        if let translationObserver {
+            NotificationCenter.default.removeObserver(translationObserver)
+        }
     }
     
     required init?(coder: NSCoder) {
@@ -331,6 +334,7 @@ class NoteViewController: UIViewController, UITableViewDelegate, Themeable, Wall
     }
     
     private var barForegroundObserver: NSObjectProtocol?
+    private var translationObserver: NSObjectProtocol?
     
     func handleURLTap(_ url: URL, from content: ParsedContent? = nil, cachedUsers: [PrimalUser] = []) {
         let urlString = url.absoluteString
@@ -534,8 +538,29 @@ class NoteViewController: UIViewController, UITableViewDelegate, Themeable, Wall
             (cell as? FeedElementBaseCell)?.update(post)
         case .articleTag(let tag):
             showViewController(ArticleFeedViewController(feed: .init(name: "#\(tag)", spec: "{\"topic\":\"\(tag)\"}")))
+        case .translate:
+            if NoteTranslationManager.instance.toggleTranslation(for: post) == .needsSettings {
+                showViewController(SettingsTranslationViewController())
+            }
         case .requestDelete:
             requestDelete(post)
+        }
+    }
+    
+    func refreshTranslationCells(forPostID postID: String) {
+        var changed = false
+        for cell in table.visibleCells {
+            if let cell = cell as? FeedElementTextCell, let content = cell.currentContent, content.post.id == postID {
+                cell.update(content)
+                changed = true
+            } else if let cell = cell as? MainThreadElementTextCell, let content = cell.currentContent, content.post.id == postID {
+                cell.update(content)
+                changed = true
+            }
+        }
+        if changed {
+            table.beginUpdates()
+            table.endUpdates()
         }
     }
     
@@ -587,6 +612,11 @@ private extension NoteViewController {
                     
                 self.updateBarsHidden(false)
             }
+        }
+        
+        translationObserver = NotificationCenter.default.addObserver(forName: .noteTranslationDidChange, object: nil, queue: .main) { [weak self] notification in
+            guard let self, let postID = notification.userInfo?["postID"] as? String else { return }
+            self.refreshTranslationCells(forPostID: postID)
         }
         
         WalletManager.instance.zapEvent.delay(for: 0.3, scheduler: RunLoop.main).sink { [weak self] zap in

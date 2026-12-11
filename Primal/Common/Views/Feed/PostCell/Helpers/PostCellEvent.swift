@@ -25,6 +25,8 @@ enum PostCellEvent {
     
     case articleTag(String)
     
+    case translate
+    
     case payInvoice
     
     case zapDetails

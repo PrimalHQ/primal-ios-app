@@ -129,6 +129,27 @@ final class ParsedContent: Hashable {
     
     var customEvent: ParsedContent?
     
+    // MARK: - Note translation state
+    
+    /// Style the attributed strings were last built with, so a translation
+    /// rebuild keeps the same typography (e.g. enlarged in thread view).
+    var contentStyle: ParsedContentTextStyle = .regular
+    
+    var translationState: NoteTranslationState = .original
+    /// Detected language of the original text (base code), cached after
+    /// first detection. nil = not detected (yet, or not confidently).
+    var detectedLanguage: String?
+    var languageDetectionAttempted = false
+    /// Cached count of translatable letters in the original text.
+    var translatableLetterCountCache: Int?
+    
+    // Originals saved while a translation is applied, restored on toggle off.
+    var originalText: String?
+    var originalMentions: [ParsedElement] = []
+    var originalHashtags: [ParsedElement] = []
+    var originalHttpUrls: [ParsedElement] = []
+    var originalHighlights: [ParsedElement] = []
+    
     static func == (lhs: ParsedContent, rhs: ParsedContent) -> Bool {
         return lhs.hashValue == rhs.hashValue
     }
@@ -202,6 +223,7 @@ enum ParsedContentTextStyle {
 
 extension ParsedContent {
     func buildContentString(style: ParsedContentTextStyle = .regular) {
+        contentStyle = style
         attributedText = contentStringForText(text: text, style: style)
         if attributedText.length > 550 {
             attributedTextShort = attributedText.attributedSubstring(from: .init(location: 0, length: 500))
@@ -385,7 +407,18 @@ extension ParsedContent {
         
         new.mentionedUsers = mentionedUsers
         
-        new.replyingTo = replyingTo        
+        new.replyingTo = replyingTo
+        
+        new.contentStyle = contentStyle
+        new.translationState = translationState
+        new.detectedLanguage = detectedLanguage
+        new.languageDetectionAttempted = languageDetectionAttempted
+        new.translatableLetterCountCache = translatableLetterCountCache
+        new.originalText = originalText
+        new.originalMentions = originalMentions
+        new.originalHashtags = originalHashtags
+        new.originalHttpUrls = originalHttpUrls
+        new.originalHighlights = originalHighlights
         return new
     }
 }
