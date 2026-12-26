@@ -10,12 +10,23 @@ import Foundation
 import UIKit
 import Nantes
 
-class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
+class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell, NoteTranslationCell {
     static var cellID: String { "FeedElementTextCell" }
 
     var useShortText: Bool { true }
 
     let selectionTextView = UITextView()
+    
+    var translationContent: ParsedContent?
+    let translateView = NoteTranslateView()
+    private lazy var textStack = UIStackView(axis: .vertical, spacing: 4, [selectionTextView, translateView])
+    private var translationObserver: NSObjectProtocol?
+    
+    deinit {
+        if let translationObserver {
+            NotificationCenter.default.removeObserver(translationObserver)
+        }
+    }
 
     var heightC: NSLayoutConstraint?
 
@@ -28,11 +39,16 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func update(_ parsedContent: ParsedContent) {
-        selectionTextView.attributedText = parsedContent.attributedText
+        translationContent = parsedContent
+        NoteTranslationManager.instance.autoTranslateIfNeeded(parsedContent)
+        
+        let text = NoteTranslationManager.instance.translatedText(for: parsedContent, short: false) ?? parsedContent.attributedText
+        selectionTextView.attributedText = text
+        translateView.update(for: parsedContent)
 
         heightC?.isActive = false
 
-        heightC = selectionTextView.heightAnchor.constraint(equalToConstant: parsedContent.attributedText.heightForWidth(UIScreen.main.bounds.width - 24) + 20)
+        heightC = selectionTextView.heightAnchor.constraint(equalToConstant: text.heightForWidth(UIScreen.main.bounds.width - 24) + 20)
         heightC?.priority = .defaultHigh
         heightC?.isActive = true
 
@@ -41,16 +57,24 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell {
 
     override func updateTheme() {
         super.updateTheme()
+        translateView.updateTheme()
     }
 }
 
 private extension MainThreadElementTextCell {
     func setup() {
-        contentContainer.addSubview(selectionTextView)
-        selectionTextView
+        contentContainer.addSubview(textStack)
+        textStack
             .pinToSuperview(edges: .horizontal, padding: -5)
             .pinToSuperview(edges: .top, padding: 3)
             .pinToSuperview(edges: .bottom, padding: -5)
+        
+        translateView.onTap = { [weak self] in
+            self?.translationTapped()
+        }
+        translationObserver = NotificationCenter.default.addObserver(forName: .noteTranslationChanged, object: nil, queue: .main) { [weak self] note in
+            self?.refreshTranslation(postID: note.userInfo?["postID"] as? String)
+        }
 
         selectionTextView.backgroundColor = .clear
         selectionTextView.linkTextAttributes = [:]

@@ -49,12 +49,18 @@ private extension SettingsContentDisplayController {
         
         let autoplay = SettingsSwitchView("Auto play videos")
         let animatedAvatars = SettingsSwitchView("Show animated avatars")
+        let translation = TranslationSettingsRow()
+        translation.addGestureRecognizer(BindableTapGestureRecognizer(action: { [weak self] in
+            self?.navigationController?.pushViewController(SettingsTranslationController(), animated: true)
+        }))
 
         let stack = UIStackView(axis: .vertical, [
             autoplay, SpacerView(height: 10),
             descLabel("Start playing videos automatically as you scroll the feed. Turn this off to use less network data."), SpacerView(height: 32),
             animatedAvatars, SpacerView(height: 10),
-            descLabel("Switch off to disable animated avatars in feeds. Profile will continue to show the full version."), SpacerView(height: 32)
+            descLabel("Switch off to disable animated avatars in feeds. Profile will continue to show the full version."), SpacerView(height: 32),
+            translation, SpacerView(height: 10),
+            descLabel("Choose the language notes get translated to and which translation service to use.")
         ])
         
         let scroll = UIScrollView()
@@ -123,5 +129,41 @@ final class SettingsSwitchView: UIView, Themeable {
     func updateTheme() {
         backgroundColor = .background3
         label.textColor = .foreground
+    }
+}
+
+final class TranslationSettingsRow: UIView, Themeable {
+    let label = UILabel()
+    let valueLabel = UILabel()
+    let icon = UIImageView(image: UIImage(named: "chevron"))
+    
+    init() {
+        super.init(frame: .zero)
+        
+        label.text = "Translation"
+        label.font = .appFont(withSize: 16, weight: .regular)
+        valueLabel.font = .appFont(withSize: 16, weight: .regular)
+        
+        let stack = UIStackView([label, UIView(), valueLabel, icon])
+        stack.alignment = .center
+        stack.spacing = 8
+        
+        addSubview(stack)
+        stack.pinToSuperview(edges: .horizontal, padding: 16).centerToSuperview()
+        
+        layer.cornerRadius = 12
+        constrainToSize(height: 48)
+        updateTheme()
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+    
+    func updateTheme() {
+        backgroundColor = .background3
+        label.textColor = .foreground
+        valueLabel.textColor = .foreground3
+        valueLabel.text = NoteTranslationSettings.languageName(NoteTranslationSettings.targetLanguage)
     }
 }
