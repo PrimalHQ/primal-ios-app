@@ -9,6 +9,8 @@ final class SettingsTranslationController: UIViewController, Themeable {
     let autoSwitch = SettingsSwitchView("Translate automatically")
     let fallbackSwitch = SettingsSwitchView("Use online translation service")
     
+    let languageRow = UIView()
+    let languageLabel = UILabel("Translate to", color: .foreground, font: .appFont(withSize: 16, weight: .regular))
     let languageButton = UIButton(type: .system)
     let serverInput = RoundedInputField(placeholder: "https://")
     let keyInput = RoundedInputField(placeholder: "Optional")
@@ -26,6 +28,8 @@ final class SettingsTranslationController: UIViewController, Themeable {
     func updateTheme() {
         view.backgroundColor = .background
         navigationItem.leftBarButtonItem = customBackButton
+        languageRow.backgroundColor = .background3
+        languageLabel.textColor = .foreground
         languageButton.backgroundColor = .background3
         languageButton.setTitleColor(.foreground, for: .normal)
     }
@@ -35,11 +39,8 @@ private extension SettingsTranslationController {
     func setup() {
         title = "Translation"
         
-        let languageRow = UIView()
         languageRow.layer.cornerRadius = 12
         languageRow.constrainToSize(height: 48)
-        
-        let languageLabel = UILabel("Translate to", color: .foreground, font: .appFont(withSize: 16, weight: .regular))
         languageButton.titleLabel?.font = .appFont(withSize: 16, weight: .regular)
         languageButton.showsMenuAsPrimaryAction = true
         languageButton.contentEdgeInsets = .init(top: 0, left: 8, bottom: 0, right: 8)
@@ -140,6 +141,7 @@ private extension SettingsTranslationController {
         let text = serverInput.input.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if text.isEmpty {
             NoteTranslationSettings.libreTranslateURL = ""
+            NoteTranslationSettings.libreTranslateKey = keyInput.input.text ?? ""
             return
         }
         guard let url = NoteTranslationSettings.normalizedEndpoint(text) else {

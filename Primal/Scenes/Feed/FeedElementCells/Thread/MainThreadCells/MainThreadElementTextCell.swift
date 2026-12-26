@@ -19,7 +19,13 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell, No
     
     var translationContent: ParsedContent?
     let translateView = NoteTranslateView()
-    private lazy var textStack = UIStackView(axis: .vertical, spacing: 4, [selectionTextView, translateView])
+    private lazy var translateContainer: UIView = {
+        let container = UIView()
+        container.addSubview(translateView)
+        translateView.pinToSuperview(edges: .horizontal, padding: 5).pinToSuperview(edges: .vertical)
+        return container
+    }()
+    private lazy var textStack = UIStackView(axis: .vertical, spacing: 4, [selectionTextView, translateContainer])
     private var translationObserver: NSObjectProtocol?
     
     deinit {
@@ -45,6 +51,7 @@ class MainThreadElementTextCell: FeedElementBaseCell, RegularFeedElementCell, No
         let text = NoteTranslationManager.instance.translatedText(for: parsedContent, short: false) ?? parsedContent.attributedText
         selectionTextView.attributedText = text
         translateView.update(for: parsedContent)
+        translateContainer.isHidden = translateView.isHidden
 
         heightC?.isActive = false
 
@@ -67,7 +74,7 @@ private extension MainThreadElementTextCell {
         textStack
             .pinToSuperview(edges: .horizontal, padding: -5)
             .pinToSuperview(edges: .top, padding: 3)
-            .pinToSuperview(edges: .bottom, padding: -5)
+            .pinToSuperview(edges: .bottom, padding: 0)
         
         translateView.onTap = { [weak self] in
             self?.translationTapped()

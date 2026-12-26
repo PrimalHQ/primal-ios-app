@@ -15,18 +15,28 @@ final class NoteTranslationTests: XCTestCase {
         XCTAssertFalse(masked.text.contains("#bitcoin"))
         XCTAssertFalse(masked.text.contains("@alice"))
         XCTAssertFalse(masked.text.contains("lnbc1"))
-        XCTAssertEqual(NoteTranslationMasking.restore(masked.text, tokens: masked.tokens), text)
+        XCTAssertEqual(NoteTranslationMasking.restore(masked.text, tokens: masked.tokens, namespace: masked.namespace), text)
+    }
+    
+    func testMaskingPreservesLiteralPlaceholderTextAndToleratesSpaces() {
+        let text = "Check PRIMALXLT0XLT and [[T0]] at https://primal.net"
+        let masked = NoteTranslationMasking.mask(text)
+        let spaced = masked.text.replacingOccurrences(
+            of: NoteTranslationMasking.placeholder(0, namespace: masked.namespace),
+            with: "\(masked.namespace) 0 XLT"
+        )
+        XCTAssertEqual(NoteTranslationMasking.restore(spaced, tokens: masked.tokens, namespace: masked.namespace), text)
     }
     
     func testRestoreFailsWhenPlaceholderIsLost() {
         let masked = NoteTranslationMasking.mask("Hola https://example.com y https://primal.net")
-        let broken = masked.text.replacingOccurrences(of: "[[T0]]", with: "")
-        XCTAssertNil(NoteTranslationMasking.restore(broken, tokens: masked.tokens))
+        let broken = masked.text.replacingOccurrences(of: NoteTranslationMasking.placeholder(0, namespace: masked.namespace), with: "")
+        XCTAssertNil(NoteTranslationMasking.restore(broken, tokens: masked.tokens, namespace: masked.namespace))
     }
     
     func testRestoreHandlesTwoDigitPlaceholders() {
         let tokens = (0..<12).map { "token\($0)" }
-        let text = (0..<12).map { "[[T\($0)]]" }.joined(separator: " ")
+        let text = (0..<12).map { NoteTranslationMasking.placeholder($0) }.joined(separator: " ")
         XCTAssertEqual(NoteTranslationMasking.restore(text, tokens: tokens), tokens.joined(separator: " "))
     }
     

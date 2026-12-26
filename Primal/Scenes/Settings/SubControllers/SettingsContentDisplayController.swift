@@ -32,9 +32,16 @@ struct ContentDisplaySettings {
 }
 
 final class SettingsContentDisplayController: UIViewController, Themeable {
+    private let translationRow = TranslationSettingsRow()
+    
     override func viewDidLoad() {
         super.viewDidLoad()
         setup()
+    }
+    
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        translationRow.updateTheme()
     }
     
     func updateTheme() {
@@ -49,7 +56,7 @@ private extension SettingsContentDisplayController {
         
         let autoplay = SettingsSwitchView("Auto play videos")
         let animatedAvatars = SettingsSwitchView("Show animated avatars")
-        let translation = TranslationSettingsRow()
+        let translation = translationRow
         translation.addGestureRecognizer(BindableTapGestureRecognizer(action: { [weak self] in
             self?.navigationController?.pushViewController(SettingsTranslationController(), animated: true)
         }))

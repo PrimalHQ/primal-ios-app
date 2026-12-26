@@ -138,9 +138,21 @@ enum NoteTranslationMasking {
     
     static let regexes: [NSRegularExpression] = patterns.compactMap { try? NSRegularExpression(pattern: $0) }
     
-    static func placeholder(_ index: Int) -> String { "[[T\(index)]]" }
+    static func chooseNamespace(for text: String) -> String {
+        var ns = "PRIMALXLT"
+        let upper = text.uppercased()
+        while upper.contains(ns) {
+            ns += "Q"
+        }
+        return ns
+    }
     
-    static func mask(_ text: String, knownRanges: [NSRange] = []) -> (text: String, tokens: [String]) {
+    static func placeholder(_ index: Int, namespace: String = "PRIMALXLT") -> String {
+        "\(namespace)\(index)XLT"
+    }
+    
+    static func mask(_ text: String, knownRanges: [NSRange] = []) -> (text: String, tokens: [String], namespace: String) {
+        let namespace = chooseNamespace(for: text)
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         var ranges = knownRanges.filter { $0.location != NSNotFound && $0.location + $0.length <= ns.length && $0.length > 0 }
@@ -169,32 +181,45 @@ enum NoteTranslationMasking {
             tokens.insert(ns.substring(with: range), at: 0)
         }
         for (index, range) in merged.enumerated().reversed() {
-            result = result.replacingCharacters(in: range, with: placeholder(index)) as NSString
+            result = result.replacingCharacters(in: range, with: placeholder(index, namespace: namespace)) as NSString
         }
-        return (result as String, tokens)
+        return (result as String, tokens, namespace)
     }
     
-    static func restore(_ text: String, tokens: [String]) -> String? {
-        var result = text
-        // Highest index first so [[T1]] doesn't eat into [[T10]]
-        for index in tokens.indices.reversed() {
-            let marker = placeholder(index)
-            let occurrences = result.components(separatedBy: marker).count - 1
-            guard occurrences == 1 else { return nil }
-            result = result.replacingOccurrences(of: marker, with: tokens[index])
+    static func restore(_ text: String, tokens: [String], namespace: String = "PRIMALXLT") -> String? {
+        guard !tokens.isEmpty else { return text }
+        let escaped = NSRegularExpression.escapedPattern(for: namespace)
+        guard let regex = try? NSRegularExpression(pattern: "\(escaped)\\s*([0-9]+)\\s*XLT", options: [.caseInsensitive]) else {
+            return nil
         }
-        return result
+        
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var seen = Array(repeating: 0, count: tokens.count)
+        var result = ns
+        
+        for match in matches.reversed() {
+            let indexString = ns.substring(with: match.range(at: 1))
+            guard let index = Int(indexString), index >= 0, index < tokens.count else {
+                return nil
+            }
+            seen[index] += 1
+            result = result.replacingCharacters(in: match.range, with: tokens[index]) as NSString
+        }
+        
+        guard seen.allSatisfy({ $0 == 1 }) else { return nil }
+        return result as String
     }
     
     static func letterCount(_ text: String, knownRanges: [NSRange] = []) -> Int {
-        let masked = mask(text, knownRanges: knownRanges).text
-        let stripped = masked.replacingOccurrences(of: "\\[\\[T[0-9]+\\]\\]", with: " ", options: .regularExpression)
+        let stripped = textWithoutTokens(text, knownRanges: knownRanges)
         return stripped.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
     }
     
     static func textWithoutTokens(_ text: String, knownRanges: [NSRange] = []) -> String {
-        mask(text, knownRanges: knownRanges).text
-            .replacingOccurrences(of: "\\[\\[T[0-9]+\\]\\]", with: " ", options: .regularExpression)
+        let masked = mask(text, knownRanges: knownRanges)
+        let escaped = NSRegularExpression.escapedPattern(for: masked.namespace)
+        return masked.text.replacingOccurrences(of: "\(escaped)[0-9]+XLT", with: " ", options: .regularExpression)
     }
 }
 
@@ -488,7 +513,8 @@ final class NoteTranslationManager {
             return
         }
         
-        let cacheKey = "\(target)|\(text)"
+        let endpoint = NoteTranslationSettings.libreTranslateEndpoint
+        let cacheKey = "\(target)|\(endpoint?.absoluteString ?? "")|\(text)"
         if let cached = cache.value(for: cacheKey) {
             entries[id] = NoteTranslationEntry(state: .translated, result: cached, target: target)
             notify(id)
@@ -504,7 +530,6 @@ final class NoteTranslationManager {
         let settings = settingsGeneration
         notify(id)
         
-        let endpoint = NoteTranslationSettings.libreTranslateEndpoint
         let key = NoteTranslationSettings.libreTranslateKey
         let allowOnline = NoteTranslationSettings.useOnlineFallback
         
@@ -518,7 +543,7 @@ final class NoteTranslationManager {
             } else {
                 if #available(iOS 18.0, *), AppleNoteTranslator.isAvailable {
                     if let result = try? await AppleNoteTranslator.shared.translate(masked.text, source: detected, target: target),
-                       let restored = NoteTranslationMasking.restore(result.text, tokens: masked.tokens) {
+                       let restored = NoteTranslationMasking.restore(result.text, tokens: masked.tokens, namespace: masked.namespace) {
                         outcome = .success(NoteTranslationResult(text: restored, sourceLanguage: result.sourceLanguage ?? detected))
                     }
                 }
@@ -562,10 +587,10 @@ final class NoteTranslationManager {
         }
     }
     
-    private static func attempt(_ masked: (text: String, tokens: [String]), _ work: () async throws -> NoteTranslationResult) async -> Result<NoteTranslationResult, Error> {
+    private static func attempt(_ masked: (text: String, tokens: [String], namespace: String), _ work: () async throws -> NoteTranslationResult) async -> Result<NoteTranslationResult, Error> {
         do {
             let result = try await work()
-            guard let restored = NoteTranslationMasking.restore(result.text, tokens: masked.tokens) else {
+            guard let restored = NoteTranslationMasking.restore(result.text, tokens: masked.tokens, namespace: masked.namespace) else {
                 return .failure(NoteTranslationError.failed)
             }
             return .success(NoteTranslationResult(text: restored, sourceLanguage: result.sourceLanguage))
