@@ -20,7 +20,7 @@ extension GalleryTextCellNantesDelegate: NantesLabelDelegate {
     }
 }
 
-class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell {
+class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell, NoteTranslationCell {
     static var cellID: String { galleryCellID }
     static let galleryCellID = "GalleryFeedElementTextCell"
 
@@ -30,7 +30,17 @@ class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell {
 
     let mainLabel = NantesLabel()
     lazy var seeMoreLabel = UILabel("See more...", color: .accent2, font: .appFont(withSize: FontSizeSelection.current.contentFontSize, weight: .regular))
-    lazy var textStack = UIStackView(arrangedSubviews: [mainLabel, seeMoreLabel])
+    lazy var textStack = UIStackView(arrangedSubviews: [mainLabel, seeMoreLabel, translateView])
+    
+    var translationContent: ParsedContent?
+    let translateView = NoteTranslateView()
+    private var translationObserver: NSObjectProtocol?
+    
+    deinit {
+        if let translationObserver {
+            NotificationCenter.default.removeObserver(translationObserver)
+        }
+    }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -60,12 +70,21 @@ class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell {
             self.delegate?.postCellDidTap(self, .post)
         }
         mainLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        
+        translateView.onTap = { [weak self] in
+            self?.translationTapped()
+        }
+        translationObserver = NotificationCenter.default.addObserver(forName: .noteTranslationChanged, object: nil, queue: .main) { [weak self] note in
+            self?.refreshTranslation(postID: note.userInfo?["postID"] as? String)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(_ parsedContent: ParsedContent) {
         nantesDelegate.delegate = delegate
+        translationContent = parsedContent
+        NoteTranslationManager.instance.autoTranslateIfNeeded(parsedContent)
 
         let username = parsedContent.user.data.firstIdentifier
         let usernameAttr = NSAttributedString(string: username + " ", attributes: [
@@ -73,11 +92,12 @@ class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell {
             .foregroundColor: UIColor.foreground
         ])
         let combined = NSMutableAttributedString(attributedString: usernameAttr)
-        combined.append(parsedContent.attributedTextShort)
+        combined.append(NoteTranslationManager.instance.translatedText(for: parsedContent, short: true) ?? parsedContent.attributedTextShort)
         mainLabel.attributedText = combined
         mainLabel.numberOfLines = 3
 
         seeMoreLabel.isHidden = !(mainLabel.isTruncated() || parsedContent.attributedTextShort.length >= 500)
+        translateView.update(for: parsedContent)
 
         updateTheme()
     }
@@ -87,5 +107,6 @@ class GalleryFeedElementTextCell: UITableViewCell, RegularFeedElementCell {
         seeMoreLabel.font = .appFont(withSize: FontSizeSelection.current.contentFontSize, weight: .regular)
         textStack.spacing = FontSizeSelection.current.contentLineSpacing
         mainLabel.font = UIFont.appFont(withSize: FontSizeSelection.current.contentFontSize, weight: .regular)
+        translateView.updateTheme()
     }
 }

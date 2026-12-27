@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C3D4E5F6A7B8C9D0E1F20001 /* NoteTranslationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F6A7B8C9D0E1F20002 /* NoteTranslationManager.swift */; };
+		C3D4E5F6A7B8C9D0E1F20003 /* AppleNoteTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F6A7B8C9D0E1F20004 /* AppleNoteTranslator.swift */; };
+		C3D4E5F6A7B8C9D0E1F20005 /* NoteTranslateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F6A7B8C9D0E1F20006 /* NoteTranslateView.swift */; };
+		C3D4E5F6A7B8C9D0E1F20007 /* SettingsTranslationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F6A7B8C9D0E1F20008 /* SettingsTranslationController.swift */; };
+		C3D4E5F6A7B8C9D0E1F20014 /* NoteTranslationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F6A7B8C9D0E1F20015 /* NoteTranslationTests.swift */; };
 		024790235F8243AC95A947C7 /* PollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254BECF85EE9411B88FDCEFA /* PollView.swift */; };
 		2D7F552B70900BC23221F4AC /* PollVoteOptionCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1B50E71AC4CB3BACD02E0A /* PollVoteOptionCell.swift */; };
 		2F98EB1DCC624734794395F1 /* PollVoteUserCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 251E11AFC9FB66D804B5217F /* PollVoteUserCell.swift */; };
@@ -844,6 +849,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		C3D4E5F6A7B8C9D0E1F20002 /* NoteTranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationManager.swift; sourceTree = "<group>"; };
+		C3D4E5F6A7B8C9D0E1F20004 /* AppleNoteTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleNoteTranslator.swift; sourceTree = "<group>"; };
+		C3D4E5F6A7B8C9D0E1F20006 /* NoteTranslateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslateView.swift; sourceTree = "<group>"; };
+		C3D4E5F6A7B8C9D0E1F20008 /* SettingsTranslationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTranslationController.swift; sourceTree = "<group>"; };
+		C3D4E5F6A7B8C9D0E1F20015 /* NoteTranslationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTranslationTests.swift; sourceTree = "<group>"; };
 		11014EF06E484DF7AE794F7D /* FeedElementPollCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedElementPollCell.swift; sourceTree = "<group>"; };
 		251E11AFC9FB66D804B5217F /* PollVoteUserCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollVoteUserCell.swift; sourceTree = "<group>"; };
 		254BECF85EE9411B88FDCEFA /* PollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollView.swift; sourceTree = "<group>"; };
@@ -1749,6 +1759,8 @@
 		933DBDA82A1124F7008DCF1F /* Notes */ = {
 			isa = PBXGroup;
 			children = (
+				C3D4E5F6A7B8C9D0E1F20002 /* NoteTranslationManager.swift */,
+				C3D4E5F6A7B8C9D0E1F20004 /* AppleNoteTranslator.swift */,
 				933DBDBE2A11FF87008DCF1F /* ParsedContent.swift */,
 			);
 			path = Notes;
@@ -1863,6 +1875,7 @@
 		9393310529A3E370003954C2 /* PrimalTests */ = {
 			isa = PBXGroup;
 			children = (
+				C3D4E5F6A7B8C9D0E1F20015 /* NoteTranslationTests.swift */,
 				933DBDAD2A112593008DCF1F /* Common */,
 				BD61E893F7939D2AC33A6A4C /* GenerateAmountsTests.swift */,
 				D1E2F3A4B5C6D7E8F9A0B1C3 /* PostingPreviewEmbedsViewTests.swift */,
@@ -2215,6 +2228,7 @@
 		9E55F28E2A1FB9B200D5D523 /* SubControllers */ = {
 			isa = PBXGroup;
 			children = (
+				C3D4E5F6A7B8C9D0E1F20008 /* SettingsTranslationController.swift */,
 				B9E36BD92EE714EA00213CA0 /* RemoteSigning */,
 				B934ADA92DAFDD150044E5B5 /* Muted */,
 				B9FAC6592D42C41200B57EF6 /* NWC */,
@@ -3711,6 +3725,7 @@
 		B9E67E7B2D075D94006BB397 /* FeedElementCells */ = {
 			isa = PBXGroup;
 			children = (
+				C3D4E5F6A7B8C9D0E1F20006 /* NoteTranslateView.swift */,
 				A1B2C3D4E5F6A7B8C9D0E1F7 /* Header */,
 				B9A1F2E34D0176B0006BB397 /* Gallery */,
 				B9E67EC92D13005C006BB397 /* Highlight */,
@@ -4192,6 +4207,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C3D4E5F6A7B8C9D0E1F20001 /* NoteTranslationManager.swift in Sources */,
+				C3D4E5F6A7B8C9D0E1F20003 /* AppleNoteTranslator.swift in Sources */,
+				C3D4E5F6A7B8C9D0E1F20005 /* NoteTranslateView.swift in Sources */,
+				C3D4E5F6A7B8C9D0E1F20007 /* SettingsTranslationController.swift in Sources */,
 				A1B2C3D4E5F6A7B8C9D0E1F3 /* WalletDetectedPopupController.swift in Sources */,
 				A1B2C3D4E5F6A7B8C9D0E1F5 /* HeaderCells.swift in Sources */,
 				B91EF0EB2CED1B4B00299ECF /* PremiumLearnMoreHeaderCell.swift in Sources */,
@@ -4882,6 +4901,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C3D4E5F6A7B8C9D0E1F20014 /* NoteTranslationTests.swift in Sources */,
 				9E8834CE2A37BFB9005DB548 /* NSRangeTests.swift in Sources */,
 				B94B18A02D5E233600A932CE /* RegexTests.swift in Sources */,
 				B9C4A1E02F5F0A1B00D3E7A1 /* HTMLGeneratorTests.swift in Sources */,
